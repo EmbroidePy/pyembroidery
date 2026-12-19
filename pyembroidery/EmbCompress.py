@@ -4,11 +4,25 @@ def expand(data, uncompressed_size=None):
 
 
 def compress(data):
-    size = len(data)
-    return (
-        bytearray([(size >> 0) & 0xFF, (size >> 8) & 0xFF, 0x02, 0xA0, 0x01, 0xFE])
-        + data
-    )
+    """Wrap raw bytes in ArchiveLib/ARJ-compatible literal blocks (max 65535 bytes each)."""
+    raw = bytes(data)
+    out = bytearray()
+    block_max = 0xFFFF
+    for offset in range(0, len(raw), block_max):
+        chunk = raw[offset : offset + block_max]
+        size = len(chunk)
+        out.extend(
+            (
+                (size >> 8) & 0xFF,
+                size & 0xFF,
+                0x02,
+                0xA0,
+                0x01,
+                0xFE,
+            )
+        )
+        out.extend(chunk)
+    return out
 
 
 class Huffman:
