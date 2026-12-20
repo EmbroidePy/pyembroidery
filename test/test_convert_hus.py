@@ -181,3 +181,68 @@ class TestConvertHus(unittest.TestCase):
 
         self.assertIsNotNone(out)
         self.assertEqual(out.count_stitch_commands(STITCH), 0)
+
+    def test_hus_color_matching_ciede2000(self):
+        from pyembroidery.EmbThreadHus import get_thread_set
+        from pyembroidery.HusWriter import _delta_e2000
+
+        cases = [
+            ("#095ba6", 0x0000E7),  # Brother Electric Blue -> Blue (not Dark Grey)
+            ("#0a55a3", 0x0000E7),  # Brother Blue -> Blue
+            ("#4b6baf", 0x8484E7),  # Cornflower Blue -> Light Blue
+            ("#4682b4", 0x8484E7),  # Steel Blue -> Light Blue
+            ("#66ba49", 0x00C600),  # Leaf Green -> Green
+            ("#008777", 0x008400),  # Teal Green -> Dark Green
+            ("#a8a8a8", 0x848484),  # Silver -> Grey
+            ("#293133", 0x525252),  # Dark Gray -> Dark Grey
+        ]
+        pattern = EmbPattern()
+        for idx, (src_hex, _) in enumerate(cases):
+            pattern.add_thread({"hex": src_hex})
+            if idx > 0:
+                pattern.add_stitch_relative(COLOR_CHANGE, 0, 0)
+            pattern.add_stitch_relative(STITCH, 10, 0)
+        pattern.end()
+
+        file1 = "color_match.hus"
+        write_hus(pattern, file1)
+        out = read(file1)
+        self.addCleanup(os.remove, file1)
+
+        self.assertEqual(len(out.threadlist), len(cases))
+        for (src_hex, expected_rgb), actual in zip(cases, out.threadlist):
+            self.assertEqual(
+                actual.color,
+                expected_rgb,
+                "%s mapped to %s, expected #%06x"
+                % (src_hex, actual.hex_color(), expected_rgb),
+            )
+
+        # All 29 native HUS colors must round-trip exactly.
+        hus_threads = get_thread_set()
+        exact_pattern = EmbPattern()
+        for idx, thread in enumerate(hus_threads):
+            exact_pattern.add_thread(thread)
+            if idx > 0:
+                exact_pattern.add_stitch_relative(COLOR_CHANGE, 0, 0)
+            exact_pattern.add_stitch_relative(STITCH, 5, 0)
+        exact_pattern.end()
+
+        file2 = "exact_palette.hus"
+        write_hus(exact_pattern, file2)
+        out2 = read(file2)
+        self.addCleanup(os.remove, file2)
+
+        self.assertEqual(
+            [t.color for t in out2.threadlist],
+            [t.color for t in hus_threads],
+        )
+
+        # Verify CIEDE2000 implementation against Sharma et al. (2005) vectors.
+        sharma_vectors = [
+            ((50.0, 2.6772, -79.7751), (50.0, 0.0, -82.7485), 2.0425),
+            ((50.0, 0.0, 0.0), (50.0, -1.0, 2.0), 2.3669),
+            ((2.0776, 0.0795, -1.1350), (0.9033, -0.0636, -0.5514), 0.9082),
+        ]
+        for lab1, lab2, expected in sharma_vectors:
+            self.assertAlmostEqual(_delta_e2000(lab1, lab2), expected, places=4)
