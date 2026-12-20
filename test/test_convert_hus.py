@@ -47,7 +47,7 @@ class TestConvertHus(unittest.TestCase):
             x_off,
             y_off,
         ) = struct.unpack("<IIIhhhhIII", header[:32])
-        self.assertEqual(magic, 0x00C8AF5B)
+        self.assertEqual(magic, 0x00C8FC5D)
         self.assertEqual(color_count, 16)
         self.assertGreater(stitch_count, 0)
         self.assertEqual(cmd_off, 42 + color_count * 2)
@@ -136,7 +136,7 @@ class TestConvertHus(unittest.TestCase):
 
         self.assertEqual(out.count_stitch_commands(COLOR_CHANGE), 1)
         self.assertEqual(out.count_stitch_commands(STITCH), 3)
-        self.assertGreaterEqual(out.count_stitch_commands(TRIM), 1)
+        self.assertGreaterEqual(out.count_stitch_commands(JUMP), 1)
         self.assertEqual(len(out.threadlist), 2)
         self.assertEqual(out.threadlist[0].color, 0xFF0000)
         self.assertEqual(out.threadlist[1].color, 0x0000E7)

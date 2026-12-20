@@ -9,13 +9,12 @@ ROUND = True
 MAX_JUMP_DISTANCE = 127
 MAX_STITCH_DISTANCE = 127
 
-HUS_MAGIC_CODE = 0x00C8AF5B
+HUS_MAGIC_CODE = 0x00C8FC5D
 HUS_HEADER_SIZE = 42
 
 CMD_STITCH = 0x80
 CMD_JUMP = 0x81
 CMD_COLOR_CHANGE = 0x84
-CMD_TRIM = 0x88
 CMD_END = 0x90
 
 
@@ -66,12 +65,10 @@ def write(pattern, f, settings=None):
         dy = int(round(y - yy))
         if data == STITCH:
             commands.append(CMD_STITCH)
-        elif data == JUMP:
+        elif data == JUMP or data == TRIM:
             commands.append(CMD_JUMP)
         elif data == COLOR_CHANGE:
             commands.append(CMD_COLOR_CHANGE)
-        elif data == TRIM:
-            commands.append(CMD_TRIM)
         else:
             continue
         xx += dx

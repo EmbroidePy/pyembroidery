@@ -1,28 +1,211 @@
+from collections import Counter
+import heapq
+
+
 def expand(data, uncompressed_size=None):
     emb_compress = EmbCompress()
     return emb_compress.decompress(data, uncompressed_size)
 
 
-def compress(data):
-    """Wrap raw bytes in ArchiveLib/ARJ-compatible literal blocks (max 65535 bytes each)."""
-    raw = bytes(data)
-    out = bytearray()
-    block_max = 0xFFFF
-    for offset in range(0, len(raw), block_max):
-        chunk = raw[offset : offset + block_max]
-        size = len(chunk)
-        out.extend(
-            (
-                (size >> 8) & 0xFF,
-                size & 0xFF,
-                0x02,
-                0xA0,
-                0x01,
-                0xFE,
-            )
-        )
-        out.extend(chunk)
+class _BitWriter:
+    def __init__(self):
+        self.buf = bytearray()
+        self.cur = 0
+        self.nbits = 0
+
+    def write_bits(self, value, count):
+        for i in range(count - 1, -1, -1):
+            self.cur = (self.cur << 1) | ((value >> i) & 1)
+            self.nbits += 1
+            if self.nbits == 8:
+                self.buf.append(self.cur)
+                self.cur = 0
+                self.nbits = 0
+
+    def flush(self):
+        if self.nbits > 0:
+            self.buf.append(self.cur << (8 - self.nbits))
+            self.cur = 0
+            self.nbits = 0
+        return self.buf
+
+
+def _huffman_lengths(freqs, max_len=15):
+    """Build Kraft-valid length-limited Huffman code lengths (max_len <= 15)."""
+    items = sorted((f, s) for s, f in freqs.items() if f > 0)
+    if not items:
+        return {}
+    if len(items) == 1:
+        return {items[0][1]: 0}
+
+    heap = []
+    uid = 0
+    lengths = {s: 0 for _, s in items}
+    for f, s in items:
+        heapq.heappush(heap, (f, uid, [s]))
+        uid += 1
+    while len(heap) > 1:
+        f1, _, syms1 = heapq.heappop(heap)
+        f2, _, syms2 = heapq.heappop(heap)
+        for s in syms1:
+            lengths[s] += 1
+        for s in syms2:
+            lengths[s] += 1
+        heapq.heappush(heap, (f1 + f2, uid, syms1 + syms2))
+        uid += 1
+
+    if max(lengths.values()) <= max_len:
+        return lengths
+
+    # Enforce max_len while preserving Kraft equality (total weight = 1).
+    count_by_len = Counter(lengths.values())
+    bl = max(count_by_len)
+    while bl > max_len:
+        while count_by_len[bl] > 0:
+            j = bl - 2
+            while j >= 1 and count_by_len[j] == 0:
+                j -= 1
+            count_by_len[bl] -= 2
+            count_by_len[bl - 1] += 1
+            count_by_len[j + 1] += 2
+            count_by_len[j] -= 1
+        bl -= 1
+
+    by_freq = [s for _, s in items]
+    out = {}
+    idx = len(by_freq) - 1
+    for length in range(1, max_len + 1):
+        for _ in range(count_by_len[length]):
+            out[by_freq[idx]] = length
+            idx -= 1
     return out
+
+
+def _canonical_codes(lengths_dict):
+    """Assign canonical codes matching Huffman.build_table() (lowest symbol wins ties)."""
+    if not lengths_dict:
+        return {}
+    max_len = max(lengths_dict.values())
+    if max_len == 0:
+        return {s: (0, 0) for s in lengths_dict}
+    codes = {}
+    code = 0
+    for bl in range(1, max_len + 1):
+        for s in sorted(sym for sym, length in lengths_dict.items() if length == bl):
+            codes[s] = (code, bl)
+            code += 1
+        code <<= 1
+    return codes
+
+
+def _write_variable_length(bw, value):
+    if value < 7:
+        bw.write_bits(value, 3)
+    else:
+        bw.write_bits(7, 3)
+        for _ in range(value - 7):
+            bw.write_bits(1, 1)
+        bw.write_bits(0, 1)
+
+
+def _rle_char_lengths(lengths_list):
+    out = []
+    i = 0
+    n = len(lengths_list)
+    while i < n:
+        if lengths_list[i] == 0:
+            j = i
+            while j < n and lengths_list[j] == 0:
+                j += 1
+            run = j - i
+            while run > 0:
+                if run >= 20:
+                    take = min(run, 20 + 511)
+                    out.append((2, take - 20, 9))
+                    run -= take
+                elif run >= 3:
+                    take = min(run, 3 + 15)
+                    out.append((1, take - 3, 4))
+                    run -= take
+                else:
+                    out.append((0, 0, 0))
+                    run -= 1
+            i = j
+        else:
+            out.append((lengths_list[i] + 2, 0, 0))
+            i += 1
+    return out
+
+
+def compress(data):
+    """Compress raw bytes into valid ArchiveLib/Greenleaf Level 4 Huffman blocks.
+
+    Appends the stream END token (510) so strict commercial decoders (such as
+    Wilcom and Greenleaf's C library) accept the compressed stream.
+    """
+    tokens = list(bytes(data))
+    if not tokens:
+        return bytearray()
+    tokens.append(510)
+
+    bw = _BitWriter()
+    block_max = 0xFFFF
+    for offset in range(0, len(tokens), block_max):
+        chunk = tokens[offset : offset + block_max]
+        bw.write_bits(len(chunk), 16)
+
+        freqs = Counter(chunk)
+        ch_lens_map = _huffman_lengths(freqs, max_len=15)
+        max_sym = max(ch_lens_map.keys())
+        ch_count = max_sym + 1
+
+        if len(ch_lens_map) == 1:
+            bw.write_bits(0, 5)  # cl count = 0
+            bw.write_bits(0, 5)  # cl default = 0
+            bw.write_bits(0, 9)  # ch count = 0
+            bw.write_bits(max_sym, 9)
+            ch_codes = {max_sym: (0, 0)}
+        else:
+            ch_lens_list = [ch_lens_map.get(i, 0) for i in range(ch_count)]
+            rle = _rle_char_lengths(ch_lens_list)
+            cl_freqs = Counter(sym for sym, _, _ in rle)
+            cl_lens_map = _huffman_lengths(cl_freqs, max_len=15)
+
+            if len(cl_lens_map) == 1:
+                only_cl = next(iter(cl_lens_map))
+                bw.write_bits(0, 5)
+                bw.write_bits(only_cl, 5)
+                cl_codes = None
+            else:
+                cl_count = max(cl_lens_map.keys()) + 1
+                cl_lens_list = [cl_lens_map.get(i, 0) for i in range(cl_count)]
+                bw.write_bits(cl_count, 5)
+                for idx in range(cl_count):
+                    if idx == 3:
+                        bw.write_bits(0, 2)  # skip 0 entries at special index 3
+                    _write_variable_length(bw, cl_lens_list[idx])
+                cl_codes = _canonical_codes(cl_lens_map)
+
+            bw.write_bits(ch_count, 9)
+            for sym, extra, ebits in rle:
+                if cl_codes is not None:
+                    code, bit_len = cl_codes[sym]
+                    bw.write_bits(code, bit_len)
+                if ebits > 0:
+                    bw.write_bits(extra, ebits)
+
+            ch_codes = _canonical_codes(ch_lens_map)
+
+        # No LZSS back-references emitted; encode single-symbol distance table.
+        bw.write_bits(0, 5)
+        bw.write_bits(0, 5)
+
+        for token in chunk:
+            code, bit_len = ch_codes[token]
+            if bit_len > 0:
+                bw.write_bits(code, bit_len)
+
+    return bw.flush()
 
 
 class Huffman:
