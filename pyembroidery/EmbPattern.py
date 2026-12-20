@@ -25,6 +25,7 @@ import pyembroidery.GcodeReader as GcodeReader
 import pyembroidery.GcodeWriter as GcodeWriter
 import pyembroidery.GtReader as GtReader
 import pyembroidery.HusReader as HusReader
+import pyembroidery.HusWriter as HusWriter
 import pyembroidery.InbReader as InbReader
 import pyembroidery.InfReader as InfReader
 import pyembroidery.InfWriter as InfWriter
@@ -1405,6 +1406,7 @@ class EmbPattern:
                 "mimetype": "application/x-hus",
                 "category": "embroidery",
                 "reader": HusReader,
+                "writer": HusWriter,
             }
         )
         yield (
@@ -1675,6 +1677,11 @@ class EmbPattern:
     def write_jef(pattern, stream, settings=None):
         """Writes fileobject as JEF file"""
         EmbPattern.write_embroidery(JefWriter, pattern, stream, settings)
+
+    @staticmethod
+    def write_hus(pattern, stream, settings=None):
+        """Writes fileobject as HUS file"""
+        EmbPattern.write_embroidery(HusWriter, pattern, stream, settings)
 
     @staticmethod
     def write_u01(pattern, stream, settings=None):

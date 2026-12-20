@@ -117,6 +117,7 @@ Pyembroidery will write:
 * .xxx
 * .tbf
 * .gcode
+* .hus
 
 Pyembroidery will read:
 * .pes (mandated)
@@ -218,8 +219,8 @@ Writes to a text file. Generally lossy, it does not write threads or metadata, b
 The Gcode is intended for a number of hobbyist projects that use a gcode controller to operate a sewing machine, usually X,Y for plotter and Z to turn the handwheel. However, if you have a hobbiest project and need a different command structure feel free to ask or discuss it by raising an issue. Other gcode versions should be able to be added through the versions method.
 
 
-#### Reading from HUS:
-The HUS format requires an obscure and defunct form of compression. The EmbCompress performs this decompression. It is written from the ground up in pure python. It does not require any compiled element or dll file. It has no obfuscation and is intended to be easily understood.
+#### Reading and Writing HUS:
+The HUS format requires an obscure and defunct form of compression. The EmbCompress module performs both decompression and canonical Huffman compression (`END` token `510`, magic `0x00C8FC5D`) in pure Python, with no compiled dependencies or DLLs. `HusWriter` supports writing `.hus` files with stitches, jumps, trims (encoded as jump), color changes, and multi-block compression. Because the HUS format only supports a fixed 29-color palette (without cyan or turquoise shades), `HusWriter` maps thread colors to the nearest HUS color using perceptual `CIEDE2000` color difference; do not treat a `.hus` file as the source of truth for exact original colors when another format is available.
 
 ### IO
 Starting in version 1.5.0, we no longer silently pass errors. Explicit IOErrors are raised if the writer is not supported, does not exist, or reading a file that does not exist.
