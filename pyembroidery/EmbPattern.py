@@ -51,6 +51,7 @@ import pyembroidery.PmvReader as PmvReader
 import pyembroidery.PmvWriter as PmvWriter
 import pyembroidery.PngWriter as PngWriter
 import pyembroidery.SewReader as SewReader
+import pyembroidery.SewWriter as SewWriter
 import pyembroidery.ShvReader as ShvReader
 import pyembroidery.SpxReader as SpxReader
 import pyembroidery.StcReader as StcReader
@@ -1035,6 +1036,7 @@ class EmbPattern:
                 "mimetype": "application/x-sew",
                 "category": "embroidery",
                 "reader": SewReader,
+                "writer": SewWriter,
             }
         )
         yield (
@@ -1675,6 +1677,11 @@ class EmbPattern:
     def write_jef(pattern, stream, settings=None):
         """Writes fileobject as JEF file"""
         EmbPattern.write_embroidery(JefWriter, pattern, stream, settings)
+
+    @staticmethod
+    def write_sew(pattern, stream, settings=None):
+        """Writes fileobject as SEW file"""
+        EmbPattern.write_embroidery(SewWriter, pattern, stream, settings)
 
     @staticmethod
     def write_u01(pattern, stream, settings=None):
