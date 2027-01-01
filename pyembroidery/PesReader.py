@@ -69,6 +69,13 @@ def read(f, out, settings=None):
 
 
 def read_pes_string(f):
+    start = f.tell()
+    if f.read(3) == b"\xff\xfe\xff":
+        length = read_int_8(f)
+        if length == 0:
+            return None
+        return f.read(length * 2).decode("utf-16-le")
+    f.seek(start, 0)
     length = read_int_8(f)
     if length == 0:
         return None
